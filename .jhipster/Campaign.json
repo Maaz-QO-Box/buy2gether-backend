@@ -1,0 +1,60 @@
+{
+  "annotations": {
+    "changelogDate": "20261123060949"
+  },
+  "applications": ["buy2gether"],
+  "dto": "mapstruct",
+  "fields": [
+    {
+      "fieldName": "confirmedQty",
+      "fieldType": "BigDecimal",
+      "fieldValidateRules": ["required", "min"],
+      "fieldValidateRulesMin": "0"
+    },
+    {
+      "fieldName": "households",
+      "fieldType": "Integer",
+      "fieldValidateRules": ["required", "min"],
+      "fieldValidateRulesMin": "0"
+    },
+    {
+      "fieldName": "status",
+      "fieldType": "CampaignStatus",
+      "fieldValidateRules": ["required"],
+      "fieldValues": "OPEN,PAUSED,CLOSED"
+    },
+    {
+      "fieldName": "fulfilStatus",
+      "fieldType": "FulfilStatus",
+      "fieldValidateRules": ["required"],
+      "fieldValues": "AWAITING,PACKED,DISPATCHED,DELIVERED"
+    },
+    {
+      "fieldName": "closesAt",
+      "fieldType": "Instant"
+    }
+  ],
+  "jpaMetamodelFiltering": true,
+  "name": "Campaign",
+  "pagination": "pagination",
+  "relationships": [
+    {
+      "otherEntityField": "name",
+      "otherEntityName": "product",
+      "relationshipName": "product",
+      "relationshipSide": "left",
+      "relationshipType": "many-to-one",
+      "relationshipValidateRules": "required"
+    },
+    {
+      "otherEntityField": "name",
+      "otherEntityName": "society",
+      "relationshipName": "society",
+      "relationshipSide": "left",
+      "relationshipType": "many-to-one",
+      "relationshipValidateRules": "required"
+    }
+  ],
+  "searchEngine": "no",
+  "service": "serviceClass"
+}

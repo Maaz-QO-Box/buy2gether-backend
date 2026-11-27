@@ -1,0 +1,228 @@
+/*
+ * Buy2Gether backend — JHipster 8.11 monolith (Spring Boot + JWT + PostgreSQL), API only.
+ * The React/Vite frontend (hosted on Vercel) talks to this API.
+ */
+application {
+  config {
+    baseName buy2gether
+    applicationType monolith
+    packageName com.buy2gether
+    authenticationType jwt
+    buildTool maven
+    databaseType sql
+    devDatabaseType postgresql
+    prodDatabaseType postgresql
+    cacheProvider no
+    enableHibernateCache false
+    clientFramework no
+    skipClient true
+    serverPort 8080
+    testFrameworks []
+    nativeLanguage en
+    languages [en]
+    enableTranslation false
+    enableSwaggerCodegen false
+    jhiPrefix b2g
+  }
+  entities *
+}
+
+enum Unit { KG, LITRE, DOZEN, PIECE }
+enum AccountType { RESIDENT, SOCIETY_ADMIN, SUPPLIER }
+enum CampaignStatus { OPEN, PAUSED, CLOSED }
+enum FulfilStatus { AWAITING, PACKED, DISPATCHED, DELIVERED }
+enum OrderStatus { PLACED, PACKED, OUT_FOR_DELIVERY, DELIVERED, CANCELLED }
+enum PaymentStatus { PENDING, PAID, REFUNDED }
+enum Frequency { WEEKLY, MONTHLY }
+enum InvoiceType { BUYER_TAX_INVOICE, BULK_SOCIETY_INVOICE }
+
+entity Society {
+  name String required maxlength(120)
+  city String required maxlength(80)
+  address String maxlength(255)
+  deliverySlot String maxlength(60)
+  verified Boolean
+}
+
+entity UserProfile {
+  accountType AccountType required
+  phone String maxlength(15)
+  flat String maxlength(20)
+  preferredLanguage String maxlength(5)
+  emailVerified Boolean
+  phoneVerified Boolean
+  approved Boolean
+  profileComplete Boolean
+}
+
+entity SupplierProfile {
+  companyName String required maxlength(150)
+  gstin String maxlength(15)
+  pan String maxlength(10)
+  address String maxlength(255)
+  city String maxlength(80)
+  state String maxlength(60)
+  pincode String maxlength(10)
+  invoicePrefix String maxlength(10)
+  nextInvoiceNo Long
+  gstRegistered Boolean
+}
+
+entity Category {
+  name String required maxlength(60)
+  imageKey String maxlength(60)
+  colour String maxlength(10)
+}
+
+entity Product {
+  name String required maxlength(120)
+  nameTe String maxlength(120)
+  nameHi String maxlength(120)
+  nameKn String maxlength(120)
+  nameTa String maxlength(120)
+  unit Unit required
+  regularPrice BigDecimal required min(0)
+  floorPrice BigDecimal required min(0)
+  gstRate BigDecimal min(0) max(28)
+  hsnCode String maxlength(10)
+  imageKey String maxlength(60)
+  keywords String maxlength(1000)
+  fresh Boolean
+  active Boolean
+  stock BigDecimal min(0)
+  closesAt Instant
+}
+
+entity PriceTier {
+  minQty BigDecimal required min(0)
+  price BigDecimal required min(0)
+}
+
+entity PriceEvent {
+  fromPrice BigDecimal required
+  toPrice BigDecimal required
+  confirmedQty BigDecimal required
+  createdAt Instant required
+}
+
+entity Campaign {
+  confirmedQty BigDecimal required min(0)
+  households Integer required min(0)
+  status CampaignStatus required
+  fulfilStatus FulfilStatus required
+  closesAt Instant
+}
+
+entity CartItem {
+  qty BigDecimal required min(0)
+}
+
+entity CustomerOrder {
+  orderCode String required maxlength(20)
+  subtotal BigDecimal required
+  deliveryFee BigDecimal required
+  gstAmount BigDecimal
+  total BigDecimal required
+  savings BigDecimal
+  status OrderStatus required
+  paymentStatus PaymentStatus required
+  paymentRef String maxlength(60)
+  slot String maxlength(60)
+  placedAt Instant required
+}
+
+entity OrderLine {
+  qty BigDecimal required min(0)
+  paidPrice BigDecimal required
+  gstRate BigDecimal
+  lineTotal BigDecimal required
+}
+
+entity PricePlan {
+  months Integer required min(1)
+  lockedPrice BigDecimal required
+  qtyPerMonth BigDecimal required
+  startDate LocalDate required
+  active Boolean
+}
+
+entity RecurringOrder {
+  qty BigDecimal required min(0)
+  frequency Frequency required
+  paused Boolean
+  skipNext Boolean
+}
+
+entity Notification {
+  text String required maxlength(500)
+  read Boolean
+  createdAt Instant required
+}
+
+entity Announcement {
+  text String required maxlength(500)
+  createdAt Instant required
+}
+
+entity Invoice {
+  invoiceNumber String required maxlength(30)
+  type InvoiceType required
+  issueDate LocalDate required
+  buyerName String maxlength(150)
+  buyerGstin String maxlength(15)
+  placeOfSupply String maxlength(60)
+  taxableAmount BigDecimal required
+  cgst BigDecimal
+  sgst BigDecimal
+  igst BigDecimal
+  total BigDecimal required
+}
+
+entity InvoiceLine {
+  description String required maxlength(200)
+  hsnCode String maxlength(10)
+  qty BigDecimal required
+  unit String maxlength(10)
+  rate BigDecimal required
+  taxable BigDecimal required
+  gstRate BigDecimal
+  taxAmount BigDecimal
+  lineTotal BigDecimal required
+}
+
+relationship OneToOne {
+  UserProfile{user(login) required} to User with builtInEntity
+  SupplierProfile{user(login) required} to User with builtInEntity
+}
+relationship ManyToOne {
+  UserProfile{society(name)} to Society
+  Product{category(name) required} to Category
+  Product{supplier(companyName) required} to SupplierProfile
+  PriceTier{product(name) required} to Product{tiers}
+  PriceEvent{product(name) required} to Product
+  Campaign{product(name) required} to Product
+  Campaign{society(name) required} to Society
+  CartItem{user(login) required} to User with builtInEntity
+  CartItem{product(name) required} to Product
+  CustomerOrder{user(login) required} to User with builtInEntity
+  CustomerOrder{society(name)} to Society
+  OrderLine{order(orderCode) required} to CustomerOrder{lines}
+  OrderLine{product(name) required} to Product
+  PricePlan{user(login) required} to User with builtInEntity
+  PricePlan{product(name) required} to Product
+  RecurringOrder{user(login) required} to User with builtInEntity
+  RecurringOrder{product(name) required} to Product
+  Notification{user(login)} to User with builtInEntity
+  Notification{society(name)} to Society
+  Announcement{society(name) required} to Society
+  Announcement{author(login)} to User with builtInEntity
+  Invoice{supplier(companyName)} to SupplierProfile
+  Invoice{order(orderCode)} to CustomerOrder
+  Invoice{society(name)} to Society
+  InvoiceLine{invoice(invoiceNumber) required} to Invoice{lines}
+}
+
+dto * with mapstruct
+service * with serviceClass
+paginate Product, CustomerOrder, Notification, Invoice, Campaign with pagination
+filter Product, CustomerOrder, Campaign, Invoice

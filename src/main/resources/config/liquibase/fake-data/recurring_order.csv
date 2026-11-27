@@ -1,0 +1,11 @@
+id;qty;frequency;paused;skip_next;user_id;product_id
+1;29623.23;MONTHLY;true;false;1;1
+2;16756.36;WEEKLY;true;false;2;2
+3;24561.87;WEEKLY;false;true;2;3
+4;2259.47;MONTHLY;true;false;1;4
+5;31633.49;WEEKLY;true;false;2;5
+6;25261.41;MONTHLY;true;true;2;6
+7;2178.09;MONTHLY;true;false;2;7
+8;32704.37;MONTHLY;false;true;2;8
+9;31681.62;WEEKLY;true;true;2;9
+10;30484.77;MONTHLY;true;true;1;10
