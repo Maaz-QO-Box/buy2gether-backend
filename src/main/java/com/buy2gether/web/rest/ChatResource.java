@@ -40,6 +40,8 @@ public class ChatResource {
     private static final Logger LOG = LoggerFactory.getLogger(ChatResource.class);
     private static final int MAX_PER_WINDOW = 20;
     private static final long WINDOW_MS = 600_000L;
+    private static final String SARVAM_URL = "https://api.sarvam.ai/v1/chat/completions";
+    private static final String GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
@@ -61,6 +63,7 @@ public class ChatResource {
     public record ChatTurn(@Size(max = 500) String role, @Size(max = 500) String content) {}
 
     public record ChatRequest(@NotBlank @Size(max = 500) String message, @Size(max = 10) List<ChatTurn> history, @Size(max = 2) String lang) {}
+
     private boolean allowed(String login) {
         long now = System.currentTimeMillis();
         Deque<Long> q = hits.computeIfAbsent(login, k -> new ArrayDeque<>());
@@ -106,7 +109,8 @@ public class ChatResource {
         };
         return " Always answer in " + name + ", using only that language's own script. Never use Chinese or Japanese characters. Keep product names in English.";
     }
-    private String buildBody(String system, ChatRequest req) throws Exception {
+
+    private String buildBody(String system, ChatRequest req, String model) throws Exception {
         List<Map<String, String>> msgs = new ArrayList<>();
         msgs.add(Map.of("role", "system", "content", system + languageRule(req.lang())));
         if (req.history() != null) {
@@ -119,11 +123,40 @@ public class ChatResource {
         }
         msgs.add(Map.of("role", "user", "content", req.message()));
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", System.getenv().getOrDefault("GROQ_MODEL", "openai/gpt-oss-120b"));
+        body.put("model", model);
         body.put("messages", msgs);
         body.put("max_tokens", 800);
         return mapper.writeValueAsString(body);
     }
+
+    /** Sends one chat request. Returns the answer text, or null if anything went wrong. */
+    private String callProvider(String name, String url, String authHeader, String authValue, String body, int seconds) {
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofSeconds(seconds))
+                .header(authHeader, authValue)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+            HttpResponse<String> res = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() != 200) {
+                LOG.warn("{} returned status {}", name, res.statusCode());
+                return null;
+            }
+            String text = mapper.readTree(res.body()).path("choices").path(0).path("message").path("content").asText("");
+            text = text.replaceAll("(?s)<think>.*?</think>", "").trim();
+            if (text.isBlank() || text.contains("<think>")) {
+                LOG.warn("{} returned no usable text", name);
+                return null;
+            }
+            return text;
+        } catch (Exception e) {
+            LOG.error("{} chat call failed", name, e);
+            return null;
+        }
+    }
+
     @PostMapping
     public ResponseEntity<Map<String, String>> chat(@Valid @RequestBody ChatRequest req) {
         String login = SecurityUtils.getCurrentUserLogin().orElse(null);
@@ -133,32 +166,31 @@ public class ChatResource {
         if (!allowed(login)) {
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of("reply", "You are asking too fast. Please wait a few minutes."));
         }
-        String key = System.getenv("GROQ_API_KEY");
-        if (key == null || key.isBlank()) {
-            LOG.error("GROQ_API_KEY is not set");
+        String sarvamKey = System.getenv("SARVAM_API_KEY");
+        String groqKey = System.getenv("GROQ_API_KEY");
+        boolean hasSarvam = sarvamKey != null && !sarvamKey.isBlank();
+        boolean hasGroq = groqKey != null && !groqKey.isBlank();
+        if (!hasSarvam && !hasGroq) {
+            LOG.error("Neither SARVAM_API_KEY nor GROQ_API_KEY is set");
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("reply", "The assistant is not set up yet."));
         }
+        String text = null;
         try {
-            HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create("https://api.groq.com/openai/v1/chat/completions"))
-                .timeout(Duration.ofSeconds(30))
-                .header("Authorization", "Bearer " + key)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(buildBody(systemPrompt(), req)))
-                .build();
-            HttpResponse<String> res = http.send(request, HttpResponse.BodyHandlers.ofString());
-            if (res.statusCode() != 200) {
-                LOG.warn("Groq returned status {}", res.statusCode());
-                return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("reply", "The assistant is busy. Please try again."));
+            String system = systemPrompt();
+            if (hasSarvam) {
+                String model = System.getenv().getOrDefault("SARVAM_CHAT_MODEL", "sarvam-105b-conversations");
+                text = callProvider("Sarvam", SARVAM_URL, "api-subscription-key", sarvamKey, buildBody(system, req, model), 20);
             }
-            String text = mapper.readTree(res.body()).path("choices").path(0).path("message").path("content").asText("");
-            if (text.isBlank()) {
-                text = "Sorry, I could not find an answer.";
+            if (text == null && hasGroq) {
+                String model = System.getenv().getOrDefault("GROQ_MODEL", "openai/gpt-oss-120b");
+                text = callProvider("Groq", GROQ_URL, "Authorization", "Bearer " + groqKey, buildBody(system, req, model), 30);
             }
-            return ResponseEntity.ok(Map.of("reply", text));
         } catch (Exception e) {
             LOG.error("Chat call failed", e);
+        }
+        if (text == null) {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("reply", "The assistant is busy. Please try again."));
         }
+        return ResponseEntity.ok(Map.of("reply", text));
     }
 }
